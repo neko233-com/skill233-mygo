@@ -20,6 +20,7 @@ param(
     [string]$Root = ".",
     [ValidateSet("copy", "link", "none")]
     [string]$Skill = "copy",
+    [switch]$NoTestify,
     [switch]$Private,
     [switch]$NoRepo
 )
@@ -123,6 +124,55 @@ try {
             Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
         }
         Write-Host "==> 项目级 skill: .agents/skills/mygo-app ($Skill)"
+    }
+
+    # 3.2) Taskfile：编排 dev / test / check / package / release
+    $taskSrc = Join-Path $PSScriptRoot "..\assets\Taskfile.yml"
+    if ((Test-Path -LiteralPath $taskSrc) -and -not (Test-Path -LiteralPath "Taskfile.yml")) {
+        Copy-Item -LiteralPath $taskSrc -Destination "Taskfile.yml"
+        Write-Host "==> 写入 Taskfile.yml（go install github.com/go-task/task/v3/cmd/task@latest 后可用 task）"
+    }
+
+    # 3.3) testify + 一份基于 require 的视图测试
+    if (-not $NoTestify) {
+        & go get github.com/stretchr/testify@latest 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            if (-not (Test-Path -LiteralPath "view_test.go")) {
+                $code = @'
+package main
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/stretchr/testify/require"
+)
+
+// 用 require 写视图测试，定位控件靠可见文本/标签。
+func TestViewWithRequire(t *testing.T) {
+	a := &app{}
+	tt := ui.NewTester(a.view, 480, 360)
+
+	require.NoError(t, tt.Click("+"))
+	require.Equal(t, 1, a.count)
+	require.True(t, tt.HasText("1"), "texts=%q", tt.Texts())
+
+	require.NoError(t, tt.Click("Name"))
+	tt.Type("Ada")
+	require.True(t, tt.HasText("Hello, Ada!"), "texts=%q", tt.Texts())
+}
+'@
+                # 统一 LF，避免 gofmt -l 把 CRLF 文件判为未格式化
+                $code = ($code -replace "`r`n", "`n") + "`n"
+                [IO.File]::WriteAllText((Join-Path (Get-Location) "view_test.go"), $code, (New-Object System.Text.UTF8Encoding($false)))
+            }
+            & go mod tidy 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Warning "go mod tidy 失败，testify 可能缺 go.sum 条目（跑 task test:setup 修复）" }
+            Write-Host "==> testify + view_test.go"
+        }
+        else {
+            Write-Warning "go get testify 失败（离线？），已跳过；之后可跑 task test:setup 或 go get github.com/stretchr/testify@latest"
+        }
     }
 
     # 4) git + 首次提交（本机没配身份时用 GitHub 账号兜底，只写本仓库的 --local）

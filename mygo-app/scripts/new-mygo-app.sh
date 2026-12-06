@@ -3,7 +3,7 @@
 # 用法: ./new-mygo-app.sh -n cafe-manager [-m module] [-i identifier] [-d dir] [-r root] [--private] [--no-repo]
 set -euo pipefail
 
-NAME=""; MODULE=""; IDENT=""; DIR=""; ROOT="."; PRIVATE=0; NOREPO=0; NOSKILL=0
+NAME=""; MODULE=""; IDENT=""; DIR=""; ROOT="."; PRIVATE=0; NOREPO=0; NOSKILL=0; NOTESTIFY=0
 
 usage() { sed -n '2,3p' "$0"; }
 
@@ -17,6 +17,7 @@ while [[ $# -gt 0 ]]; do
     --private) PRIVATE=1; shift ;;
     --no-repo) NOREPO=1; shift ;;
     --no-skill) NOSKILL=1; shift ;;
+    --no-testify) NOTESTIFY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
@@ -90,6 +91,49 @@ if [[ $NOSKILL -eq 0 ]]; then
   rm -rf .agents/skills/mygo-app
   cp -R "$SKILL_SRC" .agents/skills/mygo-app
   echo "==> 项目级 skill: .agents/skills/mygo-app"
+fi
+
+# Taskfile：编排 dev / test / check / package / release
+TASK_SRC="$(cd "$(dirname "$0")/.." && pwd)/assets/Taskfile.yml"
+if [[ -f "$TASK_SRC" && ! -f Taskfile.yml ]]; then
+  cp "$TASK_SRC" Taskfile.yml
+  echo "==> 写入 Taskfile.yml"
+fi
+
+# testify + 一份 require 风格的视图测试
+if [[ $NOTESTIFY -eq 0 ]]; then
+  if go get github.com/stretchr/testify@latest >/dev/null 2>&1; then
+    if [[ ! -f view_test.go ]]; then
+      cat > view_test.go <<'EOF'
+package main
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/stretchr/testify/require"
+)
+
+// 用 require 写视图测试，定位控件靠可见文本/标签。
+func TestViewWithRequire(t *testing.T) {
+	a := &app{}
+	tt := ui.NewTester(a.view, 480, 360)
+
+	require.NoError(t, tt.Click("+"))
+	require.Equal(t, 1, a.count)
+	require.True(t, tt.HasText("1"), "texts=%q", tt.Texts())
+
+	require.NoError(t, tt.Click("Name"))
+	tt.Type("Ada")
+	require.True(t, tt.HasText("Hello, Ada!"), "texts=%q", tt.Texts())
+}
+EOF
+    fi
+    go mod tidy >/dev/null 2>&1 || echo "go mod tidy 失败，可跑 task test:setup 修复" >&2
+    echo "==> testify + view_test.go"
+  else
+    echo "go get testify 失败（离线？），可之后跑 task test:setup" >&2
+  fi
 fi
 
 git init -b main >/dev/null

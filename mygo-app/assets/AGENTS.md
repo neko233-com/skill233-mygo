@@ -5,12 +5,16 @@
 ## 命令
 
 ```bash
-go tool mygo dev                 # 热重载开发（改 .go 自动重建重启）
+go tool mygo dev                 # 热重载开发
 go test ./...                    # 视图测试，无窗口，秒级
 go tool mygo vet                 # go vet + UI 生命周期检查（提交前必须通过）
 go tool mygo build               # 产物在 build/<os>-<arch>/
 go tool mygo dev -web            # 浏览器里看同一套 UI（WASM，仅用于查看/截图）
 go tool mygo doctor              # 环境自检
+
+task check                       # 门禁：gofmt 校验 + mygo vet + go test
+task package                     # 门禁 + 三平台打包
+task release VERSION=v0.1.0      # tag + push + 上传 Release
 ```
 
 **完成任务的判定**：`go test ./...` 与 `go tool mygo vet` 均通过，且 `go tool mygo build` 成功。
@@ -27,6 +31,7 @@ go tool mygo doctor              # 环境自检
 8. **清理**：`ui.Local` + `io.Closer` 或 `element.OnUnmount(fn)` 取消请求/停 ticker/退订。
 9. **不要改 `mygo.json` 的 `identifier`**（除非用户明确要求）；它绑定应用数据目录、单实例锁与权限。
 10. **保留 `.agents/skills/mygo-maintenance/`**，动 UI 代码前先读它；升级 CLI 后用 `go tool mygo install-skills` 刷新。
+11. **业务逻辑放 `internal/app`，视图只做呈现**；service 走接口，测试用 fake 或 `ui.NewTester`。视图测试优先 `require`（testify）+ `ui.NewTester`。
 
 ## 代码形状
 

@@ -35,23 +35,47 @@ gh repo create cafe-manager --public --source . --remote origin --push
 
 `mygo init` 参数：`-template native|web`、`-name` 显示名、`-module` 模块路径、`-mygo` 用本地 checkout。
 
-生成物：`main.go`、`main_test.go`、`mygo.json`、`resources/icon.png`，以及 `.agents/skills/mygo-maintenance/`（官方内置维护技能，**保留并遵守**）和 `.agents/skills/mygo-app/`（本 skill，项目级副本，随仓库提交）。不想要项目级副本用 `-Skill none`（bash: `--no-skill`），想用软链用 `-Skill link`。
+生成物：`main.go`、`main_test.go`、`mygo.json`、`resources/icon.png`、`Taskfile.yml`、`view_test.go`（testify），以及 `.agents/skills/mygo-maintenance/`（官方内置维护技能，**保留并遵守**）和 `.agents/skills/mygo-app/`（本 skill，项目级副本，随仓库提交）。开关：`-Skill none|link`、`-NoTestify`（bash: `--no-skill`、`--no-testify`）。
 
 命名：目录/仓库 kebab-case；`mygo.json` 的 `identifier` 改成 `com.<org>.<app>`，不要留 `com.example.*`。
 
 ## 2. 开发循环
 
-| 目的 | 命令 |
-|---|---|
-| 热重载开发 | `go tool mygo dev` |
-| 无窗口测视图 | `go test ./...` |
-| lint + UI 生命周期检查 | `go tool mygo vet` |
-| 出包 | `go tool mygo build` → `build/<os>-<arch>/` |
-| 三平台 | `go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64` |
-| 浏览器里跑（WASM） | `go tool mygo dev -web` → `http://localhost:5174` |
-| 环境自检 | `go tool mygo doctor` |
+| 目的 | 命令 | Taskfile 快捷 |
+|---|---|---|
+| 热重载开发 | `go tool mygo dev` | `task dev` |
+| 无窗口测视图 | `go test ./...` | `task test` |
+| lint + UI 生命周期检查 | `go tool mygo vet` | `task vet` |
+| 提交前门禁 | gofmt + vet + test | `task check` |
+| 出包 | `go tool mygo build` → `build/<os>-<arch>/` | `task build` |
+| 三平台 | `go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64` | `task package` |
+| 浏览器里跑（WASM） | `go tool mygo dev -web` → `http://localhost:5174` | `task web` |
+| 环境自检 | `go tool mygo doctor` | `task doctor` |
+| 发版 | tag + 上传 GitHub Release | `task release VERSION=v0.1.0` |
 
-**声称完成之前必须跑**：`go test ./...` 与 `go tool mygo vet` 全绿。`mygo vet` 的 `nativeUI` 段专抓"把构建期元素存进 struct/包变量/goroutine"，这是 MyGo 最容易犯的错。
+**声称完成之前必须跑**：`go test ./...` 与 `go tool mygo vet` 全绿（或 `task check`）。`mygo vet` 的 `nativeUI` 段专抓"把构建期元素存进 struct/包变量/goroutine"，这是 MyGo 最容易犯的错。
+
+### Taskfile：推荐，但只做编排
+
+推荐用 [go-task](https://taskfile.dev)（`go install github.com/go-task/task/v3/cmd/task@latest`）：
+
+- 单一 Go 工具链就能装，Windows / macOS / Linux 同一份 `Taskfile.yml`，不用 `make`（Windows 上是坑）。
+- 与 `mygo` CLI 不重复：dev/build/package 仍由 `go tool mygo` 负责，Taskfile 只做**多步编排 + 跨平台清理 + 发版顺序**。
+- 门禁语义在仓库里显式化，本地和 CI 跑同一条 `task check`。
+
+不推荐：`make`（Windows 兼容差）、`mage`（多一层 Go 依赖，收益低）、`just`（无依赖/增量语义）。**别在 Taskfile 里重写打包逻辑**——`mygo build` 已经负责 NSIS/dmg/deb/rpm。
+
+安装模板：`assets/Taskfile.yml`，脚手架会自动放到项目根。核心任务：`dev / web / test / vet / check / build / package / release / clean`。
+
+`task package` = `check` 通过后才三平台打包并列出产物；`task release` = 打 tag → push → `mygo build -version -upload`（需先配置 `updates.github` 并 `gh auth login`）。
+
+## 2.5 测试栈
+
+- `ui.NewTester` 是 MyGo 的 GUI 测试核心：无窗口点击/输入/断言，`go test` 直接跑。
+- `testify` 只是断言/mock 库，不是测试框架。视图测试用 `require` 让代码更短，但**不能替代 Tester**。
+- 门禁顺序：`go test` → `go tool mygo vet` → `task check`。
+- 完整策略、模板、反模式、覆盖率建议：`references/testing.md`。
+
 
 ## 3. 写视图的正确姿势
 
@@ -107,14 +131,37 @@ if err := mygo.App.Run(); err != nil { log.Fatal(err) }
 
 更细的 API、测试与常见坑：`references/native-ui.md`。
 
+### 产品级结构（GUI app 最优）
+
+```
+cmd/<app>/main.go        只做装配：建 state、开窗口、Run
+internal/app/            状态、动作、状态机（可单测，不 import ui）
+internal/ui/             视图，按页面拆文件（home.go、settings.go、sidebar.go）
+internal/service/        IO / DB / HTTP，接口 + 真实实现 + fake
+internal/theme/          自定义 token（可选，默认用 c.Theme()）
+```
+
+- `main.go` 超过 100 行就是结构错了。
+- `internal/app` 不依赖 `ui`，这样业务能纯 `go test` 跑，视图才需要 `ui.NewTester`。
+- 长任务：`go` + channel，回到主线程 `win.Update`；用 `ui.Progress` 报进度，别卡视图。
+- 多窗口共享 service 与 state，窗口各自 `StateKey`。
+- 错误呈现：表单内联提示 + `ui.Toast`；不要用 panic 弹窗当用户提示。
+- 键盘优先：全局快捷键 + 命令面板（`ui/command`），桌面产品的分水岭。
+- i18n 第一天就接（官方 catalogs），后补成本高。
+- 持久化：官方 `plugins/sqlite`（免 cgo）或写进 well-known 目录的 JSON。
+- service 用接口注入，测试直接换 fake——比 mock 框架省事。
+
+
 ## 4. 验证，不靠肉眼
 
-- `ui.NewTester(view, w, h)`：无窗口点击/输入/断言，`go test` 直接跑。
+- `ui.NewTester(view, w, h)`：无窗口点击/输入/断言，`go test` 直接跑（核心）。
+- `testify/require`：断言糖，让视图测试短一半；不写 Tester 只写 testify 等于没测 UI。
+- `go tool mygo vet`：静态门禁，专抓元素跨帧。
 - `go tool mygo dev -web`：编译成 WASM 在浏览器打开，agent 可截图核对布局。
 - Inspector：dev 构建自带，检查元素盒模型与耗时；`MYGO_INSPECTOR=1` 保留到生产。
 - 端到端：官方 automation 插件 + `mygo-automation` CLI（窗口、元素、输入、菜单、截图）。
 
-详见 `references/agent-tooling.md`。
+测试策略与模板：`references/testing.md`；工具细节：`references/agent-tooling.md`。
 
 ## 5. 生态（按需引入，不要默认加依赖）
 
@@ -125,9 +172,11 @@ if err := mygo.App.Run(); err != nil { log.Fatal(err) }
 ## 6. 发布
 
 ```powershell
-go tool mygo build                      # build/<os>-<arch>/
-go tool mygo build -upload              # 上传 GitHub Release（需 gh）
+task package                    # task check → 三平台打包 → 列出产物
+task release VERSION=v0.1.0     # tag + push + mygo build -version -upload
 ```
+
+手动等价：`go tool mygo build`（本机）/ `go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64`（三平台）/ `-upload`（传 GitHub Release，需 gh）。
 
 Windows 出 `.exe` + NSIS 安装包；macOS 出 `.app` + `.dmg`；Linux 出可执行文件 + `.deb`/`.rpm`/`install.sh`。签名、公证、自动更新、GitHub Actions 见 `references/cli.md`。
 

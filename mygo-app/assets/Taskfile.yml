@@ -1,0 +1,113 @@
+version: "3"
+
+silent: true
+
+vars:
+  PLATFORMS: '{{.PLATFORMS | default "darwin/universal,windows/amd64,linux/amd64"}}'
+  OUT: '{{.OUT | default "build"}}'
+
+tasks:
+  default:
+    desc: 列出所有任务
+    cmds:
+      - task --list
+
+  doctor:
+    desc: 检查开发环境（Go / 平台依赖 / NSIS / gh / 签名）
+    cmds:
+      - go tool mygo doctor
+
+  dev:
+    desc: 热重载开发
+    cmds:
+      - go tool mygo dev
+
+  web:
+    desc: 浏览器里跑同一套 native UI（WASM，localhost:5174，适合截图验收）
+    cmds:
+      - go tool mygo dev -web
+
+  fmt:
+    desc: 格式化（gofmt 写回）
+    cmds:
+      - gofmt -w .
+
+  fmt:check:
+    desc: 校验格式（有未格式化文件则失败，修复用 task fmt）
+    cmds:
+      - cmd: powershell -NoProfile -Command "if ((gofmt -l .).Count -gt 0) { gofmt -l .; exit 1 }"
+        platforms: [windows]
+      - cmd: sh -c 'out=$(gofmt -l .); [ -z "$out" ] || { echo "$out"; exit 1; }'
+        platforms: [linux, darwin]
+
+  vet:
+    desc: go vet + native UI 生命周期检查
+    cmds:
+      - go tool mygo vet
+
+  test:
+    desc: 单元测试（视图走 ui.NewTester，无需窗口）
+    cmds:
+      - go test ./...
+
+  test:race:
+    desc: 竞态检测（需要 CGO 与 C 工具链）
+    env:
+      CGO_ENABLED: "1"
+    cmds:
+      - go test -race ./...
+
+  test:setup:
+    desc: 引入 testify（require / assert / mock）并整理依赖
+    cmds:
+      - go get github.com/stretchr/testify@latest
+      - go mod tidy
+
+  check:
+    desc: 提交前门禁：fmt 校验 + vet + test
+    cmds:
+      - task: fmt:check
+      - task: vet
+      - task: test
+
+  build:
+    desc: 出当前平台安装包
+    cmds:
+      - go tool mygo build
+
+  build:all:
+    desc: 三平台打包（PLATFORMS 可覆盖）
+    cmds:
+      - go tool mygo build -platform {{.PLATFORMS}}
+
+  package:
+    desc: 门禁通过后三平台打包，并列出产物
+    cmds:
+      - task: check
+      - go tool mygo build -platform {{.PLATFORMS}}
+      - task: package:list
+
+  package:list:
+    desc: 列出 {{.OUT}} 下的产物
+    cmds:
+      - cmd: dir /s /b {{.OUT}}
+        platforms: [windows]
+      - cmd: find {{.OUT}} -type f | sort
+        platforms: [linux, darwin]
+
+  release:
+    desc: 打 tag、推送并上传 GitHub Release：task release VERSION=v0.1.0
+    requires:
+      vars: [VERSION]
+    cmds:
+      - git tag {{.VERSION}}
+      - git push origin {{.VERSION}}
+      - go tool mygo build -version {{.VERSION}} -upload
+
+  clean:
+    desc: 清理构建与开发缓存
+    cmds:
+      - cmd: powershell -NoProfile -Command "Remove-Item -Recurse -Force {{.OUT}},.mygo -ErrorAction SilentlyContinue"
+        platforms: [windows]
+      - cmd: rm -rf {{.OUT}} .mygo
+        platforms: [linux, darwin]
