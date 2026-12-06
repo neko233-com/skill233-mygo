@@ -142,11 +142,23 @@ Windows 出 `.exe` + NSIS 安装包；macOS 出 `.app` + `.dmg`；Linux 出可�
 | Linux 起不来 | native 只需 GTK 3；WebKitGTK 仅 web 模板需要 |
 | 想给 agent 做 MCP | `mygo-mcp` 已归档，优先用 automation 插件 |
 
-## 8. 给其它 agent 安装本 skill
+## 8. 安装：全局 vs 项目级
 
 ```powershell
-pwsh <skill>/scripts/install.ps1                 # 装到 codex/opencode(~/.agents/skills)+ claude(~/.claude/skills)
-pwsh <skill>/scripts/install.ps1 -Project .      # 只装到某个项目 .agents/skills/
+pwsh <skill>/scripts/install.ps1                                # 全局 + 当前项目（默认）
+pwsh <skill>/scripts/install.ps1 -Scope global                  # 只装全局
+pwsh <skill>/scripts/install.ps1 -Scope project -Project D:\x   # 只装进某个仓库
+pwsh <skill>/scripts/install.ps1 -Link                          # junction/软链，改仓库即时生效
 ```
 
-opencode 会扫 `.agents/skills/`、`.claude/skills/`、`~/.config/opencode/skills/`；codex 用 `~/.agents/skills`；claude code 用 `~/.claude/skills`。同一份 `SKILL.md` 三家通用。
+| 范围 | 位置 | 谁读 |
+|---|---|---|
+| 全局 | `~/.agents/skills/mygo-app` | codex、opencode、通用 agent（跨项目生效） |
+| 全局 | `~/.claude/skills/mygo-app` | claude code |
+| 全局 | `~/.config/opencode/skills/mygo-app` | opencode 原生目录 |
+| 全局 | `<doubao workspace>/.user_skills/mygo-app` | 豆包工作 |
+| 项目 | `<repo>/.agents/skills/mygo-app` | 随仓库提交，团队成员 clone 即用 |
+| 项目 | `<repo>/.claude/skills/mygo-app` | claude code 项目级 |
+| 项目 | `<repo>/.opencode/skills/mygo-app` | opencode 项目级 |
+
+项目级建议 `git add .agents/skills/mygo-app` 一起提交；agent 会从工作目录向上逐级查找，所以放在仓库根即可覆盖子目录。只读 `AGENTS.md` 的 agent（部分 IDE）用 `-WithAgents` 在项目根写一份规则。
