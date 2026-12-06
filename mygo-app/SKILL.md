@@ -35,7 +35,7 @@ gh repo create cafe-manager --public --source . --remote origin --push
 
 `mygo init` 参数：`-template native|web`、`-name` 显示名、`-module` 模块路径、`-mygo` 用本地 checkout。
 
-生成物：`main.go`、`main_test.go`、`mygo.json`、`resources/icon.png`，以及 `.agents/skills/mygo-maintenance/`（官方内置维护技能，**保留并遵守**）。
+生成物：`main.go`、`main_test.go`、`mygo.json`、`resources/icon.png`，以及 `.agents/skills/mygo-maintenance/`（官方内置维护技能，**保留并遵守**）和 `.agents/skills/mygo-app/`（本 skill，项目级副本，随仓库提交）。不想要项目级副本用 `-Skill none`（bash: `--no-skill`），想用软链用 `-Skill link`。
 
 命名：目录/仓库 kebab-case；`mygo.json` 的 `identifier` 改成 `com.<org>.<app>`，不要留 `com.example.*`。
 

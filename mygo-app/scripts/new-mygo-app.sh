@@ -3,7 +3,7 @@
 # 用法: ./new-mygo-app.sh -n cafe-manager [-m module] [-i identifier] [-d dir] [-r root] [--private] [--no-repo]
 set -euo pipefail
 
-NAME=""; MODULE=""; IDENT=""; DIR=""; ROOT="."; PRIVATE=0; NOREPO=0
+NAME=""; MODULE=""; IDENT=""; DIR=""; ROOT="."; PRIVATE=0; NOREPO=0; NOSKILL=0
 
 usage() { sed -n '2,3p' "$0"; }
 
@@ -16,6 +16,7 @@ while [[ $# -gt 0 ]]; do
     -r|--root) ROOT="$2"; shift 2 ;;
     --private) PRIVATE=1; shift ;;
     --no-repo) NOREPO=1; shift ;;
+    --no-skill) NOSKILL=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数: $1" >&2; exit 1 ;;
   esac
@@ -81,6 +82,15 @@ echo "==> mygo.json identifier = $IDENT"
 
 AGENTS_SRC="$(cd "$(dirname "$0")/.." && pwd)/assets/AGENTS.md"
 [[ -f "$AGENTS_SRC" ]] && cp "$AGENTS_SRC" AGENTS.md && echo "==> 写入 AGENTS.md"
+
+# 项目级 skill：随仓库提交，任何 agent 打开即用
+if [[ $NOSKILL -eq 0 ]]; then
+  SKILL_SRC="$(cd "$(dirname "$0")/.." && pwd)"
+  mkdir -p .agents/skills
+  rm -rf .agents/skills/mygo-app
+  cp -R "$SKILL_SRC" .agents/skills/mygo-app
+  echo "==> 项目级 skill: .agents/skills/mygo-app"
+fi
 
 git init -b main >/dev/null
 if [[ -z "$(git config --get user.name || true)" || -z "$(git config --get user.email || true)" ]]; then

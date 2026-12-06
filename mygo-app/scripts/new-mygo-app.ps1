@@ -7,6 +7,7 @@
   pwsh new-mygo-app.ps1 -Name cafe-manager
   pwsh new-mygo-app.ps1 -Name "Cafe Manager" -Dir cafe-manager -Identifier com.neko233.cafemanager
   pwsh new-mygo-app.ps1 -Name toy -Root D:\Code -NoRepo
+  pwsh new-mygo-app.ps1 -Name toy -Skill none     # 不往新项目放本 skill
 #>
 [CmdletBinding()]
 param(
@@ -17,6 +18,8 @@ param(
     [string]$Identifier,
     [string]$Dir,
     [string]$Root = ".",
+    [ValidateSet("copy", "link", "none")]
+    [string]$Skill = "copy",
     [switch]$Private,
     [switch]$NoRepo
 )
@@ -103,6 +106,23 @@ try {
     if (Test-Path -LiteralPath $agentsSrc) {
         Copy-Item -LiteralPath $agentsSrc -Destination "AGENTS.md" -Force
         Write-Host "==> 写入 AGENTS.md"
+    }
+
+    # 3.1) 项目级 skill：随仓库提交，任何 agent 打开即用
+    if ($Skill -ne "none") {
+        $skillSrc = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+        $skillDst = ".agents\skills\mygo-app"
+        New-Item -ItemType Directory -Path (Split-Path $skillDst) -Force | Out-Null
+        if (Test-Path -LiteralPath $skillDst) { Remove-Item -LiteralPath $skillDst -Recurse -Force }
+        if ($Skill -eq "link") {
+            New-Item -ItemType Junction -Path $skillDst -Target $skillSrc | Out-Null
+            # junction 不进 git，避免把外部目录当普通文件提交
+            Add-Content -LiteralPath ".gitignore" -Value ".agents/skills/mygo-app/"
+        }
+        else {
+            Copy-Item -LiteralPath $skillSrc -Destination $skillDst -Recurse -Force
+        }
+        Write-Host "==> 项目级 skill: .agents/skills/mygo-app ($Skill)"
     }
 
     # 4) git + 首次提交（本机没配身份时用 GitHub 账号兜底，只写本仓库的 --local）
